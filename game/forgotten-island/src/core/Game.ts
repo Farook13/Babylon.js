@@ -32,7 +32,7 @@ import { BuildingUI } from "@/ui/BuildingUI";
 import { MapUI } from "@/ui/MapUI";
 import { JournalUI } from "@/ui/JournalUI";
 import { MainMenuUI, CreditsUI, PauseMenuUI, DeathScreenUI, SettingsUI } from "@/ui/MainMenu";
-import { Mesh, MeshBuilder, StandardMaterial, Color3, TransformNode } from "@babylonjs/core";
+import { Mesh, MeshBuilder, StandardMaterial, Color3, TransformNode, DefaultRenderingPipeline, SSAO2RenderingPipeline, ImageProcessingConfiguration } from "@babylonjs/core";
 
 const HOTBAR_SLOTS = [0, 1, 2, 3, 4];
 
@@ -143,6 +143,10 @@ export class Game {
             );
         });
 
+        await this.stage("Polishing visuals...", 90, () => {
+            this.setupPostProcessing();
+        });
+
         await this.stage("Preparing interface...", 95, () => {
             this.buildUI(spawn);
             this.wireEvents();
@@ -207,6 +211,43 @@ export class Game {
         controller.onLand = (dist) => this.survival.applyFallDamage(dist);
 
         return controller;
+    }
+
+    /**
+     * Adds a real post-processing pipeline (bloom, sharpen, tone mapping/color
+     * grading, FXAA, and screen-space ambient occlusion) on top of the base
+     * scene lighting. This is the single biggest "looks like a real game, not
+     * a tech demo" lever available without new art assets -- it affects every
+     * material (terrain, vegetation, character, buildings) at once.
+     */
+    private setupPostProcessing(): void {
+        const scene = this.sceneManager.scene;
+        const camera = this.playerCamera.camera;
+
+        const pipeline = new DefaultRenderingPipeline("forgottenIslandPipeline", true, scene, [camera]);
+        pipeline.samples = 4;
+        pipeline.fxaaEnabled = true;
+        pipeline.bloomEnabled = true;
+        pipeline.bloomThreshold = 0.75;
+        pipeline.bloomWeight = 0.35;
+        pipeline.bloomKernel = 64;
+        pipeline.sharpenEnabled = true;
+        pipeline.sharpen.edgeAmount = 0.25;
+        pipeline.imageProcessingEnabled = true;
+        pipeline.imageProcessing.toneMappingEnabled = true;
+        pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+        pipeline.imageProcessing.contrast = 1.15;
+        pipeline.imageProcessing.exposure = 1.1;
+        pipeline.imageProcessing.vignetteEnabled = true;
+        pipeline.imageProcessing.vignetteWeight = 1.2;
+
+        // Screen-space ambient occlusion adds contact shadowing in crevices
+        // (where trees meet the ground, under buildings, etc.) that flat
+        // unshadowed procedural geometry otherwise completely lacks.
+        const ssao = new SSAO2RenderingPipeline("forgottenIslandSSAO", scene, { ssaoRatio: 0.5, blurRatio: 0.5 }, [camera]);
+        ssao.radius = 2;
+        ssao.totalStrength = 0.9;
+        ssao.base = 0.2;
     }
 
     private surfaceAt(x: number, z: number): "sand" | "grass" | "rock" | "water" {

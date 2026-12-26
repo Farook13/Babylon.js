@@ -1,18 +1,23 @@
-import { Color3, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { Color3, Mesh, MeshBuilder, Scene, StandardMaterial, Texture, TransformNode, Vector3 } from "@babylonjs/core";
 
 export type AnimState = "idle" | "walk" | "run" | "sprint" | "jump" | "fall" | "crouch" | "swim" | "chop" | "mine" | "attack" | "dead";
 
 /**
- * Original, procedurally-built low-poly humanoid rig for Alex Carter.
+ * Original, procedurally-built humanoid rig for Alex Carter.
  *
  * NOTE ON ASSETS: this project does not ship a licensed, production-quality
- * rigged/skinned character model. Rather than fake that one exists, this rig
- * is built from primitive meshes arranged into a real hierarchical skeleton
- * (TransformNode "bones") and driven by procedural, code-only animation. It
- * is a functional placeholder that already supports full state-driven
- * animation blending; swapping in a licensed GLB (e.g. Mixamo-rigged) model
- * later only requires replacing `buildBody()` and keeping the same bone
- * name -> TransformNode mapping used by `update()`.
+ * rigged/skinned character model (no 3D asset marketplace is reachable from
+ * this environment). Rather than fake that one exists, this rig is built
+ * from primitive meshes -- capsules/tapered cylinders rather than raw boxes,
+ * so the silhouette reads as a rounded human body instead of a block
+ * figure -- arranged into a real hierarchical skeleton (TransformNode
+ * "bones") and driven by procedural, code-only animation. Real AI-generated
+ * photographic textures (skin/fabric/leather, see public/textures/) are
+ * applied to give it surface detail a flat color could not. It is a
+ * functional placeholder that already supports full state-driven animation
+ * blending; swapping in a licensed GLB (e.g. Mixamo-rigged) model later only
+ * requires replacing `buildBody()` and keeping the same bone name ->
+ * TransformNode mapping used by `update()`.
  */
 export class PlayerAnimationRig {
     public readonly root: TransformNode;
@@ -34,52 +39,91 @@ export class PlayerAnimationRig {
     private actionDuration = 0;
     private bobOffset = 0;
 
-    constructor(scene: Scene, skinColor = new Color3(0.78, 0.6, 0.48), outfitColor = new Color3(0.32, 0.38, 0.28)) {
+    constructor(scene: Scene, skinColor = new Color3(1, 1, 1), outfitColor = new Color3(1, 1, 1)) {
         this.root = new TransformNode("alexRoot", scene);
 
-        const skinMat = new StandardMaterial("skinMat", scene);
-        skinMat.diffuseColor = skinColor;
-        skinMat.specularColor = new Color3(0.05, 0.05, 0.05);
-
-        const outfitMat = new StandardMaterial("outfitMat", scene);
-        outfitMat.diffuseColor = outfitColor;
-        outfitMat.specularColor = new Color3(0.03, 0.03, 0.03);
-
+        const skinMat = this.texturedMaterial(scene, "skinMat", "/textures/skin.jpg", skinColor, 1.5);
+        const shirtMat = this.texturedMaterial(scene, "shirtMat", "/textures/shirt.jpg", outfitColor, 2);
+        const pantsMat = this.texturedMaterial(scene, "pantsMat", "/textures/pants.jpg", Color3.White(), 2);
+        const bootsMat = this.texturedMaterial(scene, "bootsMat", "/textures/boots.jpg", Color3.White(), 2);
         const hairMat = new StandardMaterial("hairMat", scene);
-        hairMat.diffuseColor = new Color3(0.12, 0.09, 0.07);
+        hairMat.diffuseColor = new Color3(0.14, 0.1, 0.08);
+        hairMat.specularColor = new Color3(0.08, 0.08, 0.08);
 
         this.hip = new TransformNode("bone_hip", scene);
         this.hip.parent = this.root;
         this.hip.position.y = 0.95;
 
-        this.torso = this.addBox(scene, "bone_torso", this.hip, 0.46, 0.58, 0.28, outfitMat, new Vector3(0, 0.33, 0));
-        this.head = this.addSphere(scene, "bone_head", this.torso, 0.26, skinMat, new Vector3(0, 0.46, 0));
-        this.addBox(scene, "hair", this.head, 0.28, 0.14, 0.28, hairMat, new Vector3(0, 0.1, -0.02));
+        // Tapered cylinder for the torso: wider at the shoulders, narrower at the
+        // waist, instead of a plain box -- reads as an athletic build.
+        this.torso = this.addTaperedBone(scene, "bone_torso", this.hip, 0.42, 0.3, 0.56, shirtMat, new Vector3(0, 0.32, 0));
+        this.addCapsule(scene, "neck", this.torso, 0.1, 0.12, skinMat, new Vector3(0, 0.3, 0));
+        this.head = this.addSphere(scene, "bone_head", this.torso, 0.24, skinMat, new Vector3(0, 0.46, 0), 1.08);
+        this.addSphere(scene, "hair", this.head, 0.25, hairMat, new Vector3(0, 0.05, -0.01), 1.0, new Vector3(1, 0.65, 1.05));
 
-        this.armL = this.addBox(scene, "bone_armL", this.torso, 0.14, 0.34, 0.14, outfitMat, new Vector3(-0.32, 0.2, 0));
-        this.foreArmL = this.addBox(scene, "bone_foreArmL", this.armL, 0.12, 0.32, 0.12, skinMat, new Vector3(0, -0.33, 0));
-        this.armR = this.addBox(scene, "bone_armR", this.torso, 0.14, 0.34, 0.14, outfitMat, new Vector3(0.32, 0.2, 0));
-        this.foreArmR = this.addBox(scene, "bone_foreArmR", this.armR, 0.12, 0.32, 0.12, skinMat, new Vector3(0, -0.33, 0));
+        this.armL = this.addCapsule(scene, "bone_armL", this.torso, 0.12, 0.32, shirtMat, new Vector3(-0.29, 0.2, 0));
+        this.foreArmL = this.addCapsule(scene, "bone_foreArmL", this.armL, 0.1, 0.3, skinMat, new Vector3(0, -0.33, 0));
+        this.addSphere(scene, "handL", this.foreArmL, 0.11, skinMat, new Vector3(0, -0.32, 0));
 
-        this.legL = this.addBox(scene, "bone_legL", this.hip, 0.17, 0.46, 0.17, outfitMat, new Vector3(-0.13, -0.3, 0));
-        this.shinL = this.addBox(scene, "bone_shinL", this.legL, 0.15, 0.44, 0.15, outfitMat, new Vector3(0, -0.45, 0));
-        this.legR = this.addBox(scene, "bone_legR", this.hip, 0.17, 0.46, 0.17, outfitMat, new Vector3(0.13, -0.3, 0));
-        this.shinR = this.addBox(scene, "bone_shinR", this.legR, 0.15, 0.44, 0.15, outfitMat, new Vector3(0, -0.45, 0));
+        this.armR = this.addCapsule(scene, "bone_armR", this.torso, 0.12, 0.32, shirtMat, new Vector3(0.29, 0.2, 0));
+        this.foreArmR = this.addCapsule(scene, "bone_foreArmR", this.armR, 0.1, 0.3, skinMat, new Vector3(0, -0.33, 0));
+        this.addSphere(scene, "handR", this.foreArmR, 0.11, skinMat, new Vector3(0, -0.32, 0));
+
+        this.legL = this.addCapsule(scene, "bone_legL", this.hip, 0.16, 0.44, pantsMat, new Vector3(-0.12, -0.28, 0));
+        this.shinL = this.addCapsule(scene, "bone_shinL", this.legL, 0.13, 0.42, pantsMat, new Vector3(0, -0.44, 0));
+        this.addBoot(scene, "bootL", this.shinL, bootsMat, new Vector3(0, -0.42, 0.04));
+
+        this.legR = this.addCapsule(scene, "bone_legR", this.hip, 0.16, 0.44, pantsMat, new Vector3(0.12, -0.28, 0));
+        this.shinR = this.addCapsule(scene, "bone_shinR", this.legR, 0.13, 0.42, pantsMat, new Vector3(0, -0.44, 0));
+        this.addBoot(scene, "bootR", this.shinR, bootsMat, new Vector3(0, -0.42, 0.04));
     }
 
-    /** Creates a box "bone" whose pivot sits at its joint (top), so rotating it swings naturally like a limb. */
-    private addBox(scene: Scene, name: string, parent: TransformNode, w: number, h: number, d: number, mat: StandardMaterial, localPos: Vector3): Mesh {
-        const mesh = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene);
+    /** Builds a StandardMaterial from a real (AI-generated photographic) texture, tinted by `tint`. */
+    private texturedMaterial(scene: Scene, name: string, texturePath: string, tint: Color3, tileScale: number): StandardMaterial {
+        const mat = new StandardMaterial(name, scene);
+        const tex = new Texture(texturePath, scene);
+        tex.uScale = tileScale;
+        tex.vScale = tileScale;
+        mat.diffuseTexture = tex;
+        mat.diffuseColor = tint;
+        mat.specularColor = new Color3(0.06, 0.06, 0.06);
+        return mat;
+    }
+
+    /** A rounded "bone" (capsule), pivoted at its joint (top) so rotating it swings naturally like a limb. */
+    private addCapsule(scene: Scene, name: string, parent: TransformNode, diameter: number, height: number, mat: StandardMaterial, localPos: Vector3): Mesh {
+        const mesh = MeshBuilder.CreateCapsule(name, { radius: diameter / 2, height, tessellation: 10, subdivisions: 1 }, scene);
         mesh.material = mat;
-        mesh.position.y = -h / 2;
+        mesh.position.y = -height / 2;
         mesh.bakeCurrentTransformIntoVertices();
         mesh.parent = parent;
         mesh.position = localPos;
         return mesh;
     }
 
-    private addSphere(scene: Scene, name: string, parent: TransformNode, diameter: number, mat: StandardMaterial, localPos: Vector3): TransformNode {
-        const mesh = MeshBuilder.CreateSphere(name, { diameter }, scene);
+    /** A tapered cylinder "bone" (e.g. torso: wide shoulders -> narrow waist), pivoted at its top. */
+    private addTaperedBone(scene: Scene, name: string, parent: TransformNode, diameterTop: number, diameterBottom: number, height: number, mat: StandardMaterial, localPos: Vector3): Mesh {
+        const mesh = MeshBuilder.CreateCylinder(name, { diameterTop, diameterBottom, height, tessellation: 10 }, scene);
+        mesh.material = mat;
+        mesh.position.y = -height / 2;
+        mesh.bakeCurrentTransformIntoVertices();
+        mesh.parent = parent;
+        mesh.position = localPos;
+        return mesh;
+    }
+
+    private addSphere(scene: Scene, name: string, parent: TransformNode, diameter: number, mat: StandardMaterial, localPos: Vector3, _unused = 1, scaling?: Vector3): TransformNode {
+        const mesh = MeshBuilder.CreateSphere(name, { diameter, segments: 12 }, scene);
+        mesh.material = mat;
+        mesh.parent = parent;
+        mesh.position = localPos;
+        if (scaling) mesh.scaling = scaling;
+        return mesh;
+    }
+
+    /** A small flattened, forward-extended box so the silhouette reads as a boot/foot instead of a leg stub. */
+    private addBoot(scene: Scene, name: string, parent: TransformNode, mat: StandardMaterial, localPos: Vector3): Mesh {
+        const mesh = MeshBuilder.CreateBox(name, { width: 0.14, height: 0.11, depth: 0.26 }, scene);
         mesh.material = mat;
         mesh.parent = parent;
         mesh.position = localPos;

@@ -2,7 +2,6 @@ import { Mesh, Scene, VertexData, Vector3, Color4, Texture, DynamicTexture } fro
 import { MixMaterial } from "@babylonjs/materials/mix/mixMaterial";
 import { WorldConfig } from "@/core/Config";
 import { IslandHeightmap, Biome } from "./IslandHeightmap";
-import { createSandTexture, createGrassTexture, createRockTexture, createPeakRockTexture } from "./ProceduralTextures";
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
     const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -119,10 +118,10 @@ export class TerrainSystem {
     private buildMaterial(): MixMaterial {
         const mat = new MixMaterial("islandTerrainMat", this.scene);
         mat.mixTexture1 = this.buildSplatTexture();
-        mat.diffuseTexture1 = createSandTexture(this.scene) as Texture;
-        mat.diffuseTexture2 = createGrassTexture(this.scene) as Texture;
-        mat.diffuseTexture3 = createRockTexture(this.scene) as Texture;
-        mat.diffuseTexture4 = createPeakRockTexture(this.scene) as Texture;
+        mat.diffuseTexture1 = new Texture("/textures/sand.jpg", this.scene);
+        mat.diffuseTexture2 = new Texture("/textures/grass.jpg", this.scene);
+        mat.diffuseTexture3 = new Texture("/textures/rock.jpg", this.scene);
+        mat.diffuseTexture4 = new Texture("/textures/peak_rock.jpg", this.scene);
 
         for (const tex of [mat.diffuseTexture1, mat.diffuseTexture2, mat.diffuseTexture3, mat.diffuseTexture4]) {
             tex.uScale = this.size / 14;
